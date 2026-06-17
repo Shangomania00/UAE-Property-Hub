@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useImportListings,
@@ -76,16 +77,228 @@ const TYPE_OPTIONS = [
   "joint_venture",
 ];
 
-function downloadTemplate() {
-  const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, TEMPLATE_SAMPLE]);
+const LISTING_TYPE_OPTIONS = ["sale", "rent"];
+const STATUS_OPTIONS = ["available", "under_offer", "sold", "rented"];
+const EMIRATE_OPTIONS = [
+  "Dubai",
+  "Abu Dhabi",
+  "Sharjah",
+  "Ajman",
+  "Ras Al Khaimah",
+  "Fujairah",
+  "Umm Al Quwain",
+];
 
-  ws["!cols"] = TEMPLATE_HEADERS.map((h) => ({
-    wch: Math.max(h.length + 4, 20),
-  }));
+async function downloadTemplate() {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "UAE Real Estate Listings";
 
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Listings");
-  XLSX.writeFile(wb, "UAE_Property_Listings_Template.xlsx");
+  const ws = wb.addWorksheet("Listings");
+
+  const columns: ExcelJS.Column[] = [
+    { header: "title",        key: "title",        width: 40 },
+    { header: "description",  key: "description",  width: 45 },
+    { header: "type",         key: "type",         width: 20 },
+    { header: "listingType",  key: "listingType",  width: 15 },
+    { header: "status",       key: "status",       width: 16 },
+    { header: "price",        key: "price",        width: 16 },
+    { header: "size",         key: "size",         width: 12 },
+    { header: "bedrooms",     key: "bedrooms",     width: 12 },
+    { header: "bathrooms",    key: "bathrooms",    width: 12 },
+    { header: "emirate",      key: "emirate",      width: 20 },
+    { header: "community",    key: "community",    width: 28 },
+    { header: "address",      key: "address",      width: 38 },
+    { header: "agentName",    key: "agentName",    width: 22 },
+    { header: "agentPhone",   key: "agentPhone",   width: 20 },
+    { header: "agentEmail",   key: "agentEmail",   width: 28 },
+    { header: "imageUrl",     key: "imageUrl",     width: 35 },
+    { header: "features",     key: "features",     width: 45 },
+  ] as ExcelJS.Column[];
+  ws.columns = columns;
+
+  const headerRow = ws.getRow(1);
+  headerRow.eachCell((cell, colNumber) => {
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF1A1A2E" },
+    };
+    cell.alignment = { vertical: "middle", horizontal: "center" };
+    cell.border = {
+      bottom: { style: "medium", color: { argb: "FFCCA62E" } },
+    };
+
+    const dropdownCols = [3, 4, 5, 10];
+    if (dropdownCols.includes(colNumber)) {
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF2D2D5A" },
+      };
+      cell.note = {
+        texts: [{ font: { bold: true }, text: "Dropdown field — select from list" }],
+      };
+    }
+  });
+  headerRow.height = 22;
+
+  ws.addRow([
+    "Luxury 2BR Apartment in Downtown Dubai",
+    "Stunning views of Burj Khalifa with modern finishes throughout.",
+    "apartment",
+    "sale",
+    "available",
+    2500000,
+    1200,
+    2,
+    2,
+    "Dubai",
+    "Downtown Dubai",
+    "Boulevard Point Tower, Sheikh Mohammed Bin Rashid Blvd",
+    "Ahmed Hassan",
+    "+971501234567",
+    "ahmed@agency.ae",
+    "",
+    "Parking, Gym, Pool, Sea View",
+  ]);
+
+  const sampleRow = ws.getRow(2);
+  sampleRow.eachCell((cell) => {
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFF5F5F0" },
+    };
+    cell.font = { color: { argb: "FF666666" }, italic: true };
+    cell.alignment = { vertical: "middle" };
+  });
+  sampleRow.height = 18;
+
+  const DATA_ROWS = "2:1000";
+
+  ws.dataValidations.add(`C${DATA_ROWS}`, {
+    type: "list",
+    allowBlank: false,
+    formulae: [`"${TYPE_OPTIONS.join(",")}"`],
+    showErrorMessage: true,
+    errorStyle: "stop",
+    errorTitle: "Invalid Property Type",
+    error: `Please select one of: ${TYPE_OPTIONS.join(", ")}`,
+    showInputMessage: true,
+    promptTitle: "Property Type",
+    prompt: `Choose: ${TYPE_OPTIONS.join(", ")}`,
+  });
+
+  ws.dataValidations.add(`D${DATA_ROWS}`, {
+    type: "list",
+    allowBlank: false,
+    formulae: [`"${LISTING_TYPE_OPTIONS.join(",")}"`],
+    showErrorMessage: true,
+    errorStyle: "stop",
+    errorTitle: "Invalid Listing Type",
+    error: "Please select: sale or rent",
+    showInputMessage: true,
+    promptTitle: "Listing Type",
+    prompt: "sale = For Sale, rent = For Rent",
+  });
+
+  ws.dataValidations.add(`E${DATA_ROWS}`, {
+    type: "list",
+    allowBlank: false,
+    formulae: [`"${STATUS_OPTIONS.join(",")}"`],
+    showErrorMessage: true,
+    errorStyle: "stop",
+    errorTitle: "Invalid Status",
+    error: `Please select one of: ${STATUS_OPTIONS.join(", ")}`,
+    showInputMessage: true,
+    promptTitle: "Status",
+    prompt: `Choose: ${STATUS_OPTIONS.join(", ")}`,
+  });
+
+  ws.dataValidations.add(`J${DATA_ROWS}`, {
+    type: "list",
+    allowBlank: false,
+    formulae: [`"${EMIRATE_OPTIONS.join(",")}"`],
+    showErrorMessage: true,
+    errorStyle: "stop",
+    errorTitle: "Invalid Emirate",
+    error: `Please select one of: ${EMIRATE_OPTIONS.join(", ")}`,
+    showInputMessage: true,
+    promptTitle: "Emirate",
+    prompt: `Choose: ${EMIRATE_OPTIONS.join(", ")}`,
+  });
+
+  ws.dataValidations.add(`F${DATA_ROWS}`, {
+    type: "decimal",
+    operator: "greaterThan",
+    allowBlank: true,
+    formulae: [0],
+    showErrorMessage: true,
+    errorStyle: "warning",
+    errorTitle: "Invalid Price",
+    error: "Price should be a positive number (AED).",
+    showInputMessage: true,
+    promptTitle: "Price (AED)",
+    prompt: "Enter the price in AED. Numbers only, no commas.",
+  });
+
+  ws.dataValidations.add(`G${DATA_ROWS}`, {
+    type: "decimal",
+    operator: "greaterThan",
+    allowBlank: true,
+    formulae: [0],
+    showErrorMessage: true,
+    errorStyle: "warning",
+    errorTitle: "Invalid Size",
+    error: "Size should be a positive number (sqft).",
+    showInputMessage: true,
+    promptTitle: "Size (sqft)",
+    prompt: "Enter the area in square feet.",
+  });
+
+  ws.dataValidations.add(`H${DATA_ROWS}`, {
+    type: "whole",
+    operator: "greaterThanOrEqual",
+    allowBlank: true,
+    formulae: [0],
+    showErrorMessage: true,
+    errorStyle: "warning",
+    errorTitle: "Invalid Bedrooms",
+    error: "Bedrooms must be a whole number (0 for offices/shops).",
+    showInputMessage: true,
+    promptTitle: "Bedrooms",
+    prompt: "Enter number of bedrooms. Use 0 for offices, shops, land.",
+  });
+
+  ws.dataValidations.add(`I${DATA_ROWS}`, {
+    type: "whole",
+    operator: "greaterThanOrEqual",
+    allowBlank: true,
+    formulae: [0],
+    showErrorMessage: true,
+    errorStyle: "warning",
+    errorTitle: "Invalid Bathrooms",
+    error: "Bathrooms must be a whole number.",
+    showInputMessage: true,
+    promptTitle: "Bathrooms",
+    prompt: "Enter number of bathrooms.",
+  });
+
+  ws.views = [{ state: "frozen", xSplit: 0, ySplit: 1 }];
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "UAE_Property_Listings_Template.xlsx";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 export default function ImportExcel() {
@@ -249,7 +462,7 @@ export default function ImportExcel() {
         </div>
         <Button
           variant="outline"
-          onClick={downloadTemplate}
+          onClick={() => { downloadTemplate(); }}
           className="gap-2 shrink-0"
           data-testid="button-download-template"
         >
