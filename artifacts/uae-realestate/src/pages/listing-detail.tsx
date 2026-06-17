@@ -6,6 +6,7 @@ import {
   getGetListingQueryKey,
   useUpdateListing,
   useDeleteListing,
+  useCreateListing,
   getGetListingsQueryKey,
   getGetListingsStatsQueryKey,
 } from "@workspace/api-client-react";
@@ -26,6 +27,7 @@ import {
   Calendar,
   Loader2,
   MessageCircle,
+  Copy,
 } from "lucide-react";
 import { formatPrice, formatNumber } from "@/lib/format";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -87,6 +89,7 @@ export default function ListingDetail() {
   const { data: listing, isLoading, isError } = useGetListing(id);
   const updateListing = useUpdateListing();
   const deleteListing = useDeleteListing();
+  const createListing = useCreateListing();
 
   if (isLoading) {
     return (
@@ -132,6 +135,51 @@ export default function ListingDetail() {
           toast({
             title: "Update Failed",
             description: "An error occurred while updating the listing.",
+            variant: "destructive",
+          });
+        },
+      }
+    );
+  };
+
+  const handleDuplicate = () => {
+    if (!listing) return;
+    createListing.mutate(
+      {
+        data: {
+          title: `Copy of ${listing.title}`,
+          description: listing.description ?? undefined,
+          type: listing.type,
+          listingType: listing.listingType,
+          status: "available",
+          price: listing.price,
+          size: listing.size,
+          bedrooms: listing.bedrooms,
+          bathrooms: listing.bathrooms,
+          emirate: listing.emirate,
+          community: listing.community,
+          address: listing.address ?? undefined,
+          agentName: listing.agentName,
+          agentPhone: listing.agentPhone ?? undefined,
+          agentEmail: listing.agentEmail ?? undefined,
+          imageUrl: listing.imageUrl ?? undefined,
+          features: listing.features ?? undefined,
+        },
+      },
+      {
+        onSuccess: (newListing) => {
+          queryClient.invalidateQueries({ queryKey: getGetListingsQueryKey() });
+          queryClient.invalidateQueries({ queryKey: getGetListingsStatsQueryKey() });
+          toast({
+            title: "Listing Duplicated",
+            description: `"${newListing.title}" has been created. You are now viewing the copy.`,
+          });
+          setLocation(`/listings/${newListing.id}`);
+        },
+        onError: () => {
+          toast({
+            title: "Duplication Failed",
+            description: "An error occurred while duplicating the listing.",
             variant: "destructive",
           });
         },
@@ -240,6 +288,20 @@ export default function ListingDetail() {
               </Button>
             </a>
           )}
+          <Button
+            variant="outline"
+            onClick={handleDuplicate}
+            disabled={createListing.isPending}
+            className="gap-2"
+            data-testid="button-duplicate"
+          >
+            {createListing.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Copy className="h-4 w-4" />
+            )}
+            Duplicate
+          </Button>
           <Button
             variant="outline"
             onClick={() => setIsEditing(true)}

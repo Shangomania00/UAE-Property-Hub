@@ -134,11 +134,9 @@ async function downloadTemplate() {
       cell.fill = {
         type: "pattern",
         pattern: "solid",
-        fgColor: { argb: "FF2D2D5A" },
+        fgColor: { argb: "FFCCA62E" },
       };
-      cell.note = {
-        texts: [{ font: { bold: true }, text: "Dropdown field — select from list" }],
-      };
+      cell.font = { bold: true, color: { argb: "FF1A1A2E" }, size: 11 };
     }
   });
   headerRow.height = 22;
