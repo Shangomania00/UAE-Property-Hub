@@ -1,0 +1,280 @@
+import { useState, useRef } from "react";
+import { Link, useLocation } from "wouter";
+import * as XLSX from "xlsx";
+import { useQueryClient } from "@tanstack/react-query";
+import { useImportListings, getGetListingsQueryKey, getGetListingsStatsQueryKey } from "@workspace/api-client-react";
+import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
+import { formatPrice } from "@/lib/format";
+import { FileUp, File, AlertCircle, CheckCircle2, ChevronLeft, Loader2, ArrowRight } from "lucide-react";
+import type { ListingInput } from "@workspace/api-client-react";
+
+export default function ImportExcel() {
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  
+  const [file, setFile] = useState<File | null>(null);
+  const [parsedData, setParsedData] = useState<ListingInput[] | null>(null);
+  const [isParsing, setIsParsing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const importListings = useImportListings();
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedFile = e.target.files?.[0];
+    if (!selectedFile) return;
+
+    if (!selectedFile.name.match(/\.(xlsx|xls|csv)$/i)) {
+      setError("Please upload a valid Excel file (.xlsx, .xls) or .csv");
+      setFile(null);
+      setParsedData(null);
+      return;
+    }
+
+    setFile(selectedFile);
+    setError(null);
+    parseFile(selectedFile);
+  };
+
+  const parseFile = (fileToParse: File) => {
+    setIsParsing(true);
+    const reader = new FileReader();
+
+    reader.onload = (e) => {
+      try {
+        const data = e.target?.result;
+        const workbook = XLSX.read(data, { type: "binary" });
+        const firstSheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[firstSheetName];
+        
+        const json = XLSX.utils.sheet_to_json(worksheet);
+        
+        if (json.length === 0) {
+          throw new Error("The uploaded file is empty.");
+        }
+
+        const mappedData: ListingInput[] = json.map((row: any, index) => {
+          // Robust mapping from potential Excel headers to ListingInput
+          const priceStr = String(row.price || row.Price || 0).replace(/[^0-9.]/g, '');
+          const sizeStr = String(row.size || row.Size || 0).replace(/[^0-9.]/g, '');
+          
+          return {
+            title: row.title || row.Title || `Imported Listing ${index + 1}`,
+            description: row.description || row.Description || undefined,
+            type: (row.type || row.Type || "apartment").toLowerCase(),
+            listingType: (row.listingType || row['Listing Type'] || "sale").toLowerCase(),
+            status: (row.status || row.Status || "available").toLowerCase(),
+            price: parseFloat(priceStr) || 0,
+            size: parseFloat(sizeStr) || 0,
+            bedrooms: parseInt(row.bedrooms || row.Bedrooms || 0, 10),
+            bathrooms: parseInt(row.bathrooms || row.Bathrooms || 0, 10),
+            emirate: row.emirate || row.Emirate || "Dubai",
+            community: row.community || row.Community || "Unknown",
+            address: row.address || row.Address || undefined,
+            agentName: row.agentName || row['Agent Name'] || "System Import",
+            agentPhone: row.agentPhone || row['Agent Phone'] || undefined,
+            agentEmail: row.agentEmail || row['Agent Email'] || undefined,
+            features: row.features || row.Features || undefined,
+          };
+        });
+
+        setParsedData(mappedData);
+      } catch (err: any) {
+        setError(err.message || "Failed to parse the file. Please check the format.");
+        setParsedData(null);
+      } finally {
+        setIsParsing(false);
+      }
+    };
+
+    reader.onerror = () => {
+      setError("Failed to read the file.");
+      setIsParsing(false);
+      setParsedData(null);
+    };
+
+    reader.readAsBinaryString(fileToParse);
+  };
+
+  const handleImport = () => {
+    if (!parsedData || parsedData.length === 0) return;
+
+    importListings.mutate(
+      { data: { listings: parsedData } },
+      {
+        onSuccess: (result) => {
+          queryClient.invalidateQueries({ queryKey: getGetListingsQueryKey() });
+          queryClient.invalidateQueries({ queryKey: getGetListingsStatsQueryKey() });
+          
+          if (result.failed > 0) {
+            toast({
+              title: "Import Partially Completed",
+              description: `Successfully imported ${result.imported} listings. ${result.failed} failed.`,
+              variant: "destructive",
+            });
+          } else {
+            toast({
+              title: "Import Successful",
+              description: `Successfully imported ${result.imported} listings into the portfolio.`,
+            });
+            setLocation("/listings");
+          }
+        },
+        onError: () => {
+          toast({
+            title: "Import Failed",
+            description: "An error occurred while communicating with the server.",
+            variant: "destructive",
+          });
+        }
+      }
+    );
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-6 pb-10">
+      <div className="flex items-center gap-4 mb-8">
+        <Link href="/listings" className="text-gray-500 hover:text-gray-900 transition-colors p-2 -ml-2 rounded-md hover:bg-gray-100">
+          <ChevronLeft className="h-5 w-5" />
+        </Link>
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-gray-900">Import Excel</h1>
+          <p className="text-gray-500 mt-1">Bulk upload properties using an Excel or CSV template.</p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div className="md:col-span-1 space-y-6">
+          <div className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm">
+            <h2 className="font-semibold text-gray-900 mb-4">1. Upload File</h2>
+            <div 
+              className={`border-2 border-dashed rounded-xl p-8 text-center transition-colors cursor-pointer ${
+                file ? "border-primary bg-primary/5" : "border-gray-200 hover:border-primary/50 hover:bg-gray-50"
+              }`}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <input 
+                type="file" 
+                ref={fileInputRef} 
+                onChange={handleFileChange} 
+                accept=".xlsx, .xls, .csv" 
+                className="hidden" 
+              />
+              
+              {file ? (
+                <div className="flex flex-col items-center">
+                  <div className="h-12 w-12 rounded-full bg-primary/20 flex items-center justify-center mb-3">
+                    <File className="h-6 w-6 text-primary" />
+                  </div>
+                  <p className="font-medium text-gray-900 truncate max-w-full px-4">{file.name}</p>
+                  <p className="text-xs text-gray-500 mt-1">{(file.size / 1024).toFixed(1)} KB</p>
+                  <Button variant="link" size="sm" className="mt-2 text-primary">Change File</Button>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center">
+                  <div className="h-12 w-12 rounded-full bg-gray-100 flex items-center justify-center mb-3">
+                    <FileUp className="h-6 w-6 text-gray-400" />
+                  </div>
+                  <p className="font-medium text-gray-900">Click to upload</p>
+                  <p className="text-xs text-gray-500 mt-1">.xlsx, .xls, or .csv formats</p>
+                </div>
+              )}
+            </div>
+
+            {error && (
+              <div className="mt-4 p-3 bg-red-50 text-red-700 text-sm rounded-md flex items-start gap-2 border border-red-100">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <p>{error}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-gray-50 p-6 rounded-xl border border-gray-100">
+            <h3 className="font-semibold text-gray-900 mb-3 text-sm">Required Columns</h3>
+            <ul className="text-sm text-gray-600 space-y-2">
+              <li className="flex items-center gap-2"><CheckCircle2 className="h-3 w-3 text-green-500" /> title</li>
+              <li className="flex items-center gap-2"><CheckCircle2 className="h-3 w-3 text-green-500" /> type <span className="text-xs text-gray-400">(apartment, villa, etc.)</span></li>
+              <li className="flex items-center gap-2"><CheckCircle2 className="h-3 w-3 text-green-500" /> listingType <span className="text-xs text-gray-400">(sale, rent)</span></li>
+              <li className="flex items-center gap-2"><CheckCircle2 className="h-3 w-3 text-green-500" /> price</li>
+              <li className="flex items-center gap-2"><CheckCircle2 className="h-3 w-3 text-green-500" /> emirate</li>
+              <li className="flex items-center gap-2"><CheckCircle2 className="h-3 w-3 text-green-500" /> community</li>
+              <li className="flex items-center gap-2"><CheckCircle2 className="h-3 w-3 text-green-500" /> agentName</li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="md:col-span-2 space-y-4">
+          <h2 className="font-semibold text-gray-900">2. Preview & Confirm</h2>
+          
+          {isParsing ? (
+            <div className="bg-white border border-gray-100 rounded-xl p-12 flex flex-col items-center justify-center text-gray-500 shadow-sm h-64">
+              <Loader2 className="h-8 w-8 animate-spin mb-4 text-primary" />
+              <p>Parsing spreadsheet data...</p>
+            </div>
+          ) : parsedData ? (
+            <div className="bg-white border border-gray-100 rounded-xl overflow-hidden shadow-sm flex flex-col h-[500px]">
+              <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
+                <p className="font-medium text-gray-900">
+                  Ready to import <span className="text-primary">{parsedData.length}</span> listings
+                </p>
+                <Button 
+                  onClick={handleImport} 
+                  disabled={importListings.isPending}
+                  className="gap-2"
+                >
+                  {importListings.isPending ? (
+                    <><Loader2 className="h-4 w-4 animate-spin" /> Importing...</>
+                  ) : (
+                    <>Confirm Import <ArrowRight className="h-4 w-4" /></>
+                  )}
+                </Button>
+              </div>
+              
+              <div className="overflow-auto flex-1">
+                <table className="w-full text-sm text-left whitespace-nowrap">
+                  <thead className="bg-white text-gray-500 font-medium sticky top-0 border-b border-gray-100 z-10 shadow-sm">
+                    <tr>
+                      <th className="px-4 py-3">Title</th>
+                      <th className="px-4 py-3">Type</th>
+                      <th className="px-4 py-3">Price</th>
+                      <th className="px-4 py-3">Location</th>
+                      <th className="px-4 py-3">Agent</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-50">
+                    {parsedData.map((row, i) => (
+                      <tr key={i} className="hover:bg-gray-50/50">
+                        <td className="px-4 py-3 font-medium text-gray-900 max-w-[200px] truncate" title={row.title}>
+                          {row.title}
+                        </td>
+                        <td className="px-4 py-3 capitalize text-gray-600">
+                          {row.type} / {row.listingType}
+                        </td>
+                        <td className="px-4 py-3 font-medium text-gray-900">
+                          {formatPrice(row.price)}
+                        </td>
+                        <td className="px-4 py-3 text-gray-600">
+                          {row.community}, {row.emirate}
+                        </td>
+                        <td className="px-4 py-3 text-gray-600">
+                          {row.agentName}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-gray-50 border border-gray-100 border-dashed rounded-xl p-12 flex flex-col items-center justify-center text-gray-400 h-64">
+              <FileUp className="h-10 w-10 mb-4 opacity-50" />
+              <p>Upload a file to preview the data here.</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

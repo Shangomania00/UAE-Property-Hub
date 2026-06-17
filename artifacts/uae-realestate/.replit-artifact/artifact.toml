@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "UAE Real Estate Listings"
+version = "1.0.0"
+id = "artifacts/uae-realestate"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21246
+
+[services.development]
+run = "pnpm --filter @workspace/uae-realestate run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/uae-realestate", "run", "build" ]
+publicDir = "artifacts/uae-realestate/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21246"
+BASE_PATH = "/"
